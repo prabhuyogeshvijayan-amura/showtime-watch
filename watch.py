@@ -4,7 +4,9 @@ Watch District (district.in) for shows at INOX Phoenix Market City (Velachery, C
   - Avengers: Doomsday (English)
   - Dune: Part Three (IMAX)
 Alerts when any NEW show is added from the first show date on (e.g. extra opening-weekend
-screens), and when seats free up on shows after a cutoff date. Movies are set in WATCHES.
+screens), when a show with nothing on sale goes back on sale, when the cinema releases held-back
+seats (a jump of RELEASE_MIN+ seats on any show), and when seats free up on shows after a
+cutoff date. Front-row seat classes (FRONT_ROW_AREAS) are not counted. Movies are set in WATCHES.
 
 Stdlib only - no pip installs.
 
@@ -62,6 +64,13 @@ SUBS_FILE = os.path.join(HERE, "subscribers.json")
 NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 HEARTBEAT_HOUR_IST = 9  # one "still watching" message per day (owner only) after this hour
+# Seat classes that are only the rows right at the screen; their seats are not counted as free.
+FRONT_ROW_AREAS = {"BUDGET"}
+# The cinema holds back whole rows and releases them later. A rise of this many free seats on
+# one show between checks is treated as a release (a single cancellation is 1-4 seats).
+RELEASE_MIN = 10
+# Don't repeat a release alert for the same show within this many minutes unless it grows further.
+RELEASE_COOLDOWN_MIN = 60
 
 LAST_STATUS = {"text": "No check has run yet - try again in a few minutes."}
 STATUS = {}  # movie key -> latest status section
@@ -116,6 +125,8 @@ def fetch_sessions(w, date):
                 others.append(name.split(",")[0])
             continue
         for s in sessions:
+            areas = s.get("areas") or []
+            good = [a for a in areas if (a.get("label") or "").upper() not in FRONT_ROW_AREAS]
             found.append({
                 # date+time+screen is stabler than District's internal session id
                 "key": f"{c.get('id')}-{s.get('showTimeLocal') or s.get('showTimeISO')}-{s.get('audi')}",
@@ -128,6 +139,12 @@ def fetch_sessions(w, date):
                 "avail": s.get("avail", 0),
                 "total": s.get("total", 0),
                 "status": s.get("seatStatus", ""),
+                # free seats outside the front rows (whole show if District gives no classes)
+                "good": sum(a.get("sAvail") or 0 for a in good) if areas else s.get("avail", 0),
+                "front_skipped": len(good) < len(areas),
+                "classes": ", ".join(a.get("label", "?") for a in good),
+                "open": not s.get("disableClick", False),  # False = nothing on sale (sold out or held)
+                "audi": (s.get("audi") or "?").title(),
                 "url": url_for(w, date),
             })
     return show_dates, others, found
@@ -410,13 +427,23 @@ def by_date(sessions):
     return dict(sorted(out.items()))
 
 
+def day_summary(ss):
+    """'8 shows on 2 screen(s) - 48 seats free (not counting front-row BUDGET); Screen 2: nothing on sale'"""
+    free = sum(s["good"] for s in ss)
+    text = f"{len(ss)} shows on {len({s['screen'] for s in ss})} screen(s) - "
+    text += f"{free} seats free" if free else "no seats free"
+    if free and any(s["front_skipped"] for s in ss):
+        text += " (not counting front-row " + "/".join(sorted(FRONT_ROW_AREAS)) + ")"
+    closed = sorted({s["audi"] for s in ss if not s["open"]} - {s["audi"] for s in ss if s["open"]})
+    if closed:
+        text += f"; {', '.join(closed)}: nothing on sale"
+    return text
+
+
 def status_section(w, sessions, elsewhere):
     lines = [f"🎬 {w['title']} ({w['what']}):"]
     for d, ss in by_date(sessions).items():
-        free = sum(s["avail"] for s in ss)
-        screens = len({s["screen"] for s in ss})
-        lines.append(f"• {pretty(d)}: {len(ss)} shows on {screens} screen(s) - "
-                     + (f"{free} seats free" if free else "sold out"))
+        lines.append(f"• {pretty(d)}: {day_summary(ss)}")
     if not any(s["date"] > w["after"] for s in sessions):
         lines.append(f"• Nothing after {pretty(w['after'])} yet.")
     if elsewhere:
@@ -432,23 +459,40 @@ def process(w, ws, sessions, alerts, open_browser):
     # so only shows added from now on trigger alerts.
     baseline = ws.get("baseline_from") != w["from"]
     new, reopened = [], []
+    now = time.time()
     for s in sessions:
         prev = seen.get(s["key"])
+        s["why"] = ""
         if prev is None:
             if not (baseline and s["date"] <= w["after"]):
                 new.append(s)
-        elif s["date"] > w["after"] and prev.get("avail", 0) == 0 and s["avail"] > 0:
-            # Seat-back alerts only after the cutoff; opening-weekend seats flicker constantly.
-            reopened.append(s)
-        seen[s["key"]] = {k: s[k] for k in ("date", "time", "avail", "status")}
+        elif "good" in prev:  # (state saved before seat classes were tracked has no "good")
+            jump = s["good"] - prev["good"]
+            if prev.get("open") is False and s["open"]:
+                s["why"] = "back on sale"
+            elif jump >= RELEASE_MIN:
+                # Held-back rows released (any date - single cancellations stay below RELEASE_MIN).
+                s["why"] = f"+{jump} seats released"
+            elif s["date"] > w["after"] and prev["good"] == 0 and s["good"] > 0:
+                s["why"] = "seats free again"
+            # If District's count flips back and forth, don't alert again for the same level.
+            recent = now - prev.get("alerted_at", 0) < RELEASE_COOLDOWN_MIN * 60
+            if s["why"] and not (recent and s["good"] <= prev.get("alerted_good", 0)):
+                reopened.append(s)
+        seen[s["key"]] = {k: s[k] for k in ("date", "time", "avail", "status", "good", "open")}
+        if prev and s in reopened:
+            seen[s["key"]].update(alerted_at=now, alerted_good=s["good"])
+        elif prev and "alerted_at" in prev:
+            seen[s["key"]].update(alerted_at=prev["alerted_at"], alerted_good=prev["alerted_good"])
     if baseline and alerts:
         ws["baseline_from"] = w["from"]
         log(f"{w['label']}: baseline recorded - {sum(1 for s in sessions if s['date'] <= w['after'])} "
             f"existing shows up to {w['after']} (no alerts for these).")
 
     for d, ss in by_date(sessions).items():
-        log(f"  {w['label']} @ PHOENIX {d}: {len(ss)} shows on {len({s['screen'] for s in ss})} "
-            f"screen(s), {sum(s['avail'] for s in ss)} seats free")
+        log(f"  {w['label']} @ PHOENIX {d}: {day_summary(ss)}")
+        log("    " + "  ".join(f"{s['time']} {s['audi']}: {s['good']}" + ("" if s["open"] else " (nothing on sale)")
+                               for s in sorted(ss, key=lambda x: x["iso"])))
     if not any(s["date"] > w["after"] for s in sessions):
         log(f"{w['label']}: no Phoenix Market City shows after {w['after']} yet.")
 
@@ -456,10 +500,16 @@ def process(w, ws, sessions, alerts, open_browser):
         return
     hits = sorted(new + reopened, key=lambda x: x["iso"])
     dates = ", ".join(pretty(d) for d in sorted({s["date"] for s in hits}))
-    title = (f"🚨 New {w['label']} shows @ Phoenix: {dates}" if new
-             else f"🎟 {w['label']} seats free again @ Phoenix: {dates}")
-    lines = [f"• {pretty(s['date'])} {s['time']} {s['screen']} - {s['avail']} seats free"
-             + (" (NEW)" if s in new and reopened else "") for s in hits[:15]]
+    if new:
+        title = f"🚨 New {w['label']} shows @ Phoenix: {dates}"
+    elif any(s["why"] != "seats free again" for s in reopened):
+        title = f"🎟 {w['label']} seats released @ Phoenix: {dates}"
+    else:
+        title = f"🎟 {w['label']} seats free again @ Phoenix: {dates}"
+    lines = [f"• {pretty(s['date'])} {s['time']} {s['screen']} - {s['good']} seats free"
+             + (f" ({s['classes']})" if s["front_skipped"] else "")
+             + (" (NEW)" if s in new and reopened else f" - {s['why']}" if s["why"] else "")
+             for s in hits[:15]]
     notify(title, f"{w['title']} ({w['what']}) - INOX Phoenix Market City, Velachery:\n"
            + "\n".join(lines), hits[0]["url"], open_browser, movie=w["key"])
 
