@@ -468,13 +468,13 @@ def process(w, ws, sessions, alerts, open_browser):
                 new.append(s)
         elif "good" in prev:  # (state saved before seat classes were tracked has no "good")
             jump = s["good"] - prev["good"]
-            if prev.get("open") is False and s["open"]:
-                s["why"] = "back on sale"
-            elif jump >= RELEASE_MIN:
+            # Only seats outside the front rows count: a show going on sale with just
+            # front-row seats is not alerted.
+            if jump >= RELEASE_MIN:
                 # Held-back rows released (any date - single cancellations stay below RELEASE_MIN).
                 s["why"] = f"+{jump} seats released"
-            elif s["date"] > w["after"] and prev["good"] == 0 and s["good"] > 0:
-                s["why"] = "seats free again"
+            elif prev["good"] == 0 and s["good"] > 0:
+                s["why"] = "back on sale"
             # If District's count flips back and forth, don't alert again for the same level.
             recent = now - prev.get("alerted_at", 0) < RELEASE_COOLDOWN_MIN * 60
             if s["why"] and not (recent and s["good"] <= prev.get("alerted_good", 0)):
@@ -502,10 +502,10 @@ def process(w, ws, sessions, alerts, open_browser):
     dates = ", ".join(pretty(d) for d in sorted({s["date"] for s in hits}))
     if new:
         title = f"🚨 New {w['label']} shows @ Phoenix: {dates}"
-    elif any(s["why"] != "seats free again" for s in reopened):
+    elif any(s["why"] != "back on sale" for s in reopened):
         title = f"🎟 {w['label']} seats released @ Phoenix: {dates}"
     else:
-        title = f"🎟 {w['label']} seats free again @ Phoenix: {dates}"
+        title = f"🎟 {w['label']} back on sale @ Phoenix: {dates}"
     lines = [f"• {pretty(s['date'])} {s['time']} {s['screen']} - {s['good']} seats free"
              + (f" ({s['classes']})" if s["front_skipped"] else "")
              + (" (NEW)" if s in new and reopened else f" - {s['why']}" if s["why"] else "")
