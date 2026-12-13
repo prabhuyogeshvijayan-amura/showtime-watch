@@ -95,7 +95,7 @@ def pretty(date):
 # ---------- scraping ----------
 
 def fetch_sessions(w, date):
-    """Return (city_show_dates, other_cinemas_on_date, phoenix_sessions_on_date)."""
+    """Return (city_show_dates, phoenix_sessions_on_date)."""
     req = urllib.request.Request(url_for(w, date), headers={
         "User-Agent": UA,
         "Accept": "text/html,application/xhtml+xml",
@@ -114,16 +114,14 @@ def fetch_sessions(w, date):
     show_dates = entry.get("meta", {}).get("showDates") or []
     page = entry.get("pageData") or {}
     cinemas = (page.get("nearbyCinemas") or []) + (page.get("farCinemas") or [])
-    found, others = [], []
+    found = []
     for c in cinemas:
         name = c.get("cinemaInfo", {}).get("name", "")
+        if CINEMA_MATCH not in name.lower():
+            continue
         sessions = [s for s in c.get("sessions", [])
                     if s.get("showDate") == date  # guard against fallback/neighbouring dates
                     and w["screen"] in (s.get("scrnFmt") or "").lower()]
-        if CINEMA_MATCH not in name.lower():
-            if sessions:
-                others.append(name.split(",")[0])
-            continue
         for s in sessions:
             areas = s.get("areas") or []
             good = [a for a in areas if (a.get("label") or "").upper() not in FRONT_ROW_AREAS]
@@ -147,27 +145,20 @@ def fetch_sessions(w, date):
                 "audi": (s.get("audi") or "?").title(),
                 "url": url_for(w, date),
             })
-    return show_dates, others, found
+    return show_dates, found
 
 
 def check(w):
-    """Return (all Phoenix sessions from w['from'] on, {date after cutoff: [other cinemas]})."""
+    """Return all Phoenix sessions from w['from'] on."""
     first = max(w["from"], now_ist().date().isoformat())  # never ask for past dates
-    show_dates, others, found = fetch_sessions(w, first)
-    per_date = {first: (others, found)}
+    show_dates, results = fetch_sessions(w, first)
     # Only fetch later dates that District says have shows somewhere in the city.
     for d in sorted(d for d in show_dates if d > first):
         time.sleep(random.uniform(1.5, 3.5))
-        _, o, f = fetch_sessions(w, d)
-        per_date[d] = (o, f)
-    results, elsewhere = [], {}
-    for d, (o, f) in per_date.items():
-        results += f
-        if d > w["after"] and o:
-            elsewhere[d] = o
+        results += fetch_sessions(w, d)[1]
     log(f"{w['label']}: city show dates {show_dates[0] if show_dates else '-'}.."
         f"{show_dates[-1] if show_dates else '-'}")
-    return results, elsewhere
+    return results
 
 
 # ---------- Telegram (owner + subscribers) ----------
@@ -440,15 +431,12 @@ def day_summary(ss):
     return text
 
 
-def status_section(w, sessions, elsewhere):
+def status_section(w, sessions):
     lines = [f"🎬 {w['title']} ({w['what']}):"]
     for d, ss in by_date(sessions).items():
         lines.append(f"• {pretty(d)}: {day_summary(ss)}")
     if not any(s["date"] > w["after"] for s in sessions):
         lines.append(f"• Nothing after {pretty(w['after'])} yet.")
-    if elsewhere:
-        lines.append(f"Other Chennai cinemas with {w['what']} shows after {pretty(w['after'])}:")
-        lines += [f"• {pretty(d)}: {', '.join(sorted(set(v)))}" for d, v in sorted(elsewhere.items())]
     return "\n".join(lines)
 
 
@@ -524,13 +512,13 @@ def run_cycle(a, watches, st, alerts=True):
         if i:
             time.sleep(random.uniform(1.5, 3.5))
         try:
-            sessions, elsewhere = check(w)
+            sessions = check(w)
         except (urllib.error.URLError, TimeoutError, RuntimeError, KeyError, ValueError) as e:
             log(f"{w['label']}: check failed: {e!r}")
             errors.append(f"{w['label']}: {e}")
             STATUS[w["key"]] = f"🎬 {w['title']} ({w['what']}): ⚠️ the last check failed - retrying."
             continue
-        STATUS[w["key"]] = status_section(w, sessions, elsewhere)
+        STATUS[w["key"]] = status_section(w, sessions)
         process(w, st["watches"][w["key"]], sessions, alerts, a.open)
     LAST_STATUS["text"] = "\n\n".join(
         [f"🕒 Last check: {now_ist():%d %b, %I:%M %p} IST\n📍 INOX Phoenix Market City, Velachery"]
