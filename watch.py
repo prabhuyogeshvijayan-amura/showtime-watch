@@ -5,8 +5,8 @@ Watch District (district.in) for shows at INOX Phoenix Market City (Velachery, C
   - Dune: Part Three (IMAX)
 Alerts when any NEW show is added from the first show date on (e.g. extra opening-weekend
 screens), when a show with nothing on sale goes back on sale, when the cinema releases held-back
-seats (a jump of RELEASE_MIN+ seats on any show), and when seats free up on shows after a
-cutoff date. Front-row seat classes (FRONT_ROW_AREAS) are not counted. Movies are set in WATCHES.
+seats, and when any show gains free seats (e.g. a cancellation). Front-row seat classes
+(FRONT_ROW_AREAS) are not counted. Movies are set in WATCHES.
 
 Stdlib only - no pip installs.
 
@@ -66,8 +66,8 @@ IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 HEARTBEAT_HOUR_IST = 9  # one "still watching" message per day (owner only) after this hour
 # Seat classes that are only the rows right at the screen; their seats are not counted as free.
 FRONT_ROW_AREAS = {"BUDGET"}
-# The cinema holds back whole rows and releases them later. A rise of this many free seats on
-# one show between checks is treated as a release (a single cancellation is 1-4 seats).
+# Any rise in free seats on a show is alerted. A rise of this many between checks is called a
+# release (the cinema holds back whole rows); smaller rises are usually cancellations.
 RELEASE_MIN = 10
 # Don't repeat a release alert for the same show within this many minutes unless it grows further.
 RELEASE_COOLDOWN_MIN = 60
@@ -470,11 +470,12 @@ def process(w, ws, sessions, alerts, open_browser):
             jump = s["good"] - prev["good"]
             # Only seats outside the front rows count: a show going on sale with just
             # front-row seats is not alerted.
-            if jump >= RELEASE_MIN:
-                # Held-back rows released (any date - single cancellations stay below RELEASE_MIN).
-                s["why"] = f"+{jump} seats released"
-            elif prev["good"] == 0 and s["good"] > 0:
+            if prev["good"] == 0 and s["good"] > 0:
                 s["why"] = "back on sale"
+            elif jump >= RELEASE_MIN:  # held-back rows released
+                s["why"] = f"+{jump} seats released"
+            elif jump > 0:  # a cancellation or a few seats freed up
+                s["why"] = f"+{jump} seat" + ("s" if jump > 1 else "")
             # If District's count flips back and forth, don't alert again for the same level.
             recent = now - prev.get("alerted_at", 0) < RELEASE_COOLDOWN_MIN * 60
             if s["why"] and not (recent and s["good"] <= prev.get("alerted_good", 0)):
@@ -502,10 +503,12 @@ def process(w, ws, sessions, alerts, open_browser):
     dates = ", ".join(pretty(d) for d in sorted({s["date"] for s in hits}))
     if new:
         title = f"🚨 New {w['label']} shows @ Phoenix: {dates}"
-    elif any(s["why"] != "back on sale" for s in reopened):
+    elif any("released" in s["why"] for s in reopened):
         title = f"🎟 {w['label']} seats released @ Phoenix: {dates}"
-    else:
+    elif all(s["why"] == "back on sale" for s in reopened):
         title = f"🎟 {w['label']} back on sale @ Phoenix: {dates}"
+    else:
+        title = f"🎟 More {w['label']} seats @ Phoenix: {dates}"
     lines = [f"• {pretty(s['date'])} {s['time']} {s['screen']} - {s['good']} seats free"
              + (f" ({s['classes']})" if s["front_skipped"] else "")
              + (" (NEW)" if s in new and reopened else f" - {s['why']}" if s["why"] else "")
