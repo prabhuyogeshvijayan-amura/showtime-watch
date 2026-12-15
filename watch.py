@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Watch District (district.in) for shows at INOX Phoenix Market City (Velachery, Chennai):
-  - Avengers: Doomsday (English)
+  - Avengers: Doomsday (English, 3D only)
   - Dune: Part Three (IMAX)
 Alerts when any NEW show is added from the first show date on (e.g. extra opening-weekend
 screens), when a show with nothing on sale goes back on sale, when the cinema releases held-back
@@ -47,9 +47,9 @@ CINEMA_MATCH = "phoenix market city"
 #   from   : alert on any NEW show from this date on (the first show date)
 #   after  : for dates after this, also alert when sold-out shows get seats back
 WATCHES = [
-    {"key": "doomsday", "title": "Avengers: Doomsday", "label": "Doomsday", "what": "English",
+    {"key": "doomsday", "title": "Avengers: Doomsday", "label": "Doomsday", "what": "English 3D",
      "base": "https://www.district.in/movies/avengers-doomsday-movie-tickets-in-chennai-MV176735",
-     "fmt": "Mm5dpqTqJz", "screen": "", "from": "2026-12-17", "after": "2026-12-20"},
+     "fmt": "Mm5dpqTqJz", "screen": "3d", "from": "2026-12-17", "after": "2026-12-20"},
     {"key": "dune", "title": "Dune: Part Three", "label": "Dune IMAX", "what": "IMAX",
      "base": "https://www.district.in/movies/dune-part-three-movie-tickets-in-chennai-MV207332",
      "fmt": "6qgsw71c3s", "screen": "imax", "from": "2026-12-16", "after": "2026-12-20"},
