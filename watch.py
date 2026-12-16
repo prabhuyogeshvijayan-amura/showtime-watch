@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Watch District (district.in) for shows at INOX Phoenix Market City (Velachery, Chennai):
-  - Avengers: Doomsday (English, 3D only)
+  - Avengers: Doomsday (English, 3D only) - switched off 16 Dec 2026, see WATCHES
   - Dune: Part Three (IMAX)
 Alerts when any NEW show is added from the first show date on (e.g. extra opening-weekend
 screens), when a show with nothing on sale goes back on sale, when the cinema releases held-back
@@ -18,8 +18,8 @@ Stdlib only - no pip installs.
 
 Alert channels (enabled by setting env vars):
   Telegram : TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (the owner's chat; gets every alert)
-             Anyone who messages the bot is subscribed to all movies; /doomsday and /dune turn
-             each one on/off, /status shows the latest check, /stop unsubscribes. Loop mode only.
+             Anyone who messages the bot is subscribed to all movies; /<movie key> (e.g. /dune)
+             turns each one on/off, /status shows the latest check, /stop unsubscribes. Loop mode only.
   Email    : SMTP_USER, SMTP_PASS, EMAIL_TO   (optional SMTP_HOST=smtp.gmail.com, SMTP_PORT=465)
   ntfy     : NTFY_TOPIC
   macOS pop-up/sound is used automatically when running on a Mac.
@@ -47,9 +47,12 @@ CINEMA_MATCH = "phoenix market city"
 #   from   : alert on any NEW show from this date on (the first show date)
 #   after  : for dates after this, also alert when sold-out shows get seats back
 WATCHES = [
-    {"key": "doomsday", "title": "Avengers: Doomsday", "label": "Doomsday", "what": "English 3D",
-     "base": "https://www.district.in/movies/avengers-doomsday-movie-tickets-in-chennai-MV176735",
-     "fmt": "Mm5dpqTqJz", "screen": "3d", "from": "2026-12-17", "after": "2026-12-20"},
+    # Doomsday is switched off for everyone (16 Dec 2026): the owner booked their tickets, so
+    # nobody gets Doomsday alerts and the bot no longer offers /doomsday. Its saved state in
+    # seen.json and friends' subscriptions are kept. To watch it again, uncomment these lines.
+    # {"key": "doomsday", "title": "Avengers: Doomsday", "label": "Doomsday", "what": "English 3D",
+    #  "base": "https://www.district.in/movies/avengers-doomsday-movie-tickets-in-chennai-MV176735",
+    #  "fmt": "Mm5dpqTqJz", "screen": "3d", "from": "2026-12-17", "after": "2026-12-20"},
     {"key": "dune", "title": "Dune: Part Three", "label": "Dune IMAX", "what": "IMAX",
      "base": "https://www.district.in/movies/dune-part-three-movie-tickets-in-chennai-MV207332",
      "fmt": "6qgsw71c3s", "screen": "imax", "from": "2026-12-16", "after": "2026-12-20"},

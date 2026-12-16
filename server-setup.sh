@@ -11,6 +11,7 @@ RAW=https://raw.githubusercontent.com/prabhuyogeshvijayan-amura/showtime-watch/m
 DIR=/opt/showtime-watch
 ENVF=/etc/showtime-watch.env
 SVC=showtime-watch
+# Only used to check District answers this server; Doomsday alerts are off (see watch.py).
 TEST_URL='https://www.district.in/movies/avengers-doomsday-movie-tickets-in-chennai-MV176735?frmtid=Mm5dpqTqJz&fromdate=2026-12-21'
 UA='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
 
@@ -113,7 +114,7 @@ chmod 600 "$ENVF"
 echo "== 4/4  Starting the always-on service =="
 cat > /etc/systemd/system/$SVC.service <<EOF
 [Unit]
-Description=Showtime watcher (Doomsday + Dune IMAX @ Phoenix Market City)
+Description=Showtime watcher (Dune IMAX @ Phoenix Market City)
 After=network-online.target
 Wants=network-online.target
 
@@ -138,7 +139,7 @@ echo "Sending a test alert..."
 ( set -a; . "$ENVF"; set +a; python3 "$DIR/watch.py" --test-notify )
 
 echo
-echo "Done. The watcher checks Doomsday (English) and Dune (IMAX) every ~2 minutes and survives reboots."
+echo "Done. The watcher checks Dune (IMAX) every ~2 minutes and survives reboots."
 echo "  Live log : sudo journalctl -u $SVC -f"
 echo "  Status   : systemctl status $SVC"
 echo "  Stop     : sudo systemctl disable --now $SVC"
